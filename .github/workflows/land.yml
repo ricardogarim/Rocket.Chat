@@ -1,0 +1,52 @@
+name: land trial
+
+on:
+  push:
+    branches: ['land-base-*']
+  pull_request:
+    branches: ['land-base-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: land-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Unit tests of the packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup NodeJS
+        uses: ./.github/actions/setup-node
+        with:
+          cache-modules: true
+          install: true
+
+      - uses: rharkor/caching-for-turbo@2238fae6eb9a9936f92356f54cb3660200d105e7 # v2.5.1
+
+      - name: Build the packages
+        run: yarn turbo run build --filter='./packages/*' --filter='./ee/packages/*'
+
+      - name: List one test command for each package
+        id: units
+        env:
+          LAND_PACKAGES: packages/base64,packages/random,packages/sha256,packages/message-parser,packages/core-typings,packages/rest-typings,packages/i18n,packages/gazzodown
+        run: |
+          {
+            echo 'lines<<LAND_LINES'
+            node .github/land-lines.mjs
+            echo 'LAND_LINES'
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: Ataraxy-Labs/land-action@cd6bd435eb5074c46a120544d6a5373d3cfec619 # v1
+        timeout-minutes: 25
+        with:
+          main: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          run: ${{ steps.units.outputs.lines }}
